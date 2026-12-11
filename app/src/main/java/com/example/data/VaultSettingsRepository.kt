@@ -6,6 +6,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -27,15 +28,16 @@ enum class ThemePreference {
 data class VaultSettings(
     val storageMode: StorageMode = StorageMode.INTERNAL_SAMPLE,
     val vaultRootPath: String = "${Environment.getExternalStorageDirectory().absolutePath}/Documents/Obsidian",
-    val maintenanceFilePath: String = "notes/maintenance-tasks-01.md",
-    val historyFilePath: String = "notes/maintenance-tasks-01.history.md",
-    val routinesFilePath: String = "notes/routines.md",
+    val maintenanceFilePath: String = "maintenance-tasks-01.md",
+    val historyFilePath: String = "maintenance-tasks-01.history.md",
+    val routinesFilePath: String = "routines.md",
     val maintenanceUri: String? = null,
     val historyUri: String? = null,
     val routinesUri: String? = null,
     val overtimeSoundEnabled: Boolean = true,
     val overtimeVibrateEnabled: Boolean = true,
-    val themePreference: ThemePreference = ThemePreference.SYSTEM
+    val themePreference: ThemePreference = ThemePreference.SYSTEM,
+    val promptedVersionCode: Int = 0
 )
 
 class VaultSettingsRepository(private val context: Context) {
@@ -52,6 +54,8 @@ class VaultSettingsRepository(private val context: Context) {
         val OVERTIME_SOUND = booleanPreferencesKey("overtime_sound_enabled")
         val OVERTIME_VIBRATE = booleanPreferencesKey("overtime_vibrate_enabled")
         val THEME_PREFERENCE = stringPreferencesKey("theme_preference")
+        val MIGRATED_VERSION_CODE = intPreferencesKey("migrated_version_code")
+        val PROMPTED_VERSION_CODE = intPreferencesKey("prompted_version_code")
     }
 
     val settingsFlow: Flow<VaultSettings> = context.vaultDataStore.data.map { prefs ->
@@ -74,8 +78,38 @@ class VaultSettingsRepository(private val context: Context) {
             routinesUri = prefs[Keys.ROUTINES_URI]?.takeIf { it.isNotBlank() },
             overtimeSoundEnabled = prefs[Keys.OVERTIME_SOUND] ?: true,
             overtimeVibrateEnabled = prefs[Keys.OVERTIME_VIBRATE] ?: true,
-            themePreference = themePref
+            themePreference = themePref,
+            promptedVersionCode = prefs[Keys.PROMPTED_VERSION_CODE] ?: 0
         )
+    }
+
+    suspend fun migrateForAppUpdate(currentVersionCode: Int) {
+        context.vaultDataStore.edit { prefs ->
+            val migratedVersion = prefs[Keys.MIGRATED_VERSION_CODE] ?: 0
+            if (migratedVersion < currentVersionCode) {
+                if (migratedVersion < 2) {
+                    prefs[Keys.MAINTENANCE_PATH]?.let { oldPath ->
+                        if (oldPath.startsWith("notes/")) {
+                            prefs[Keys.MAINTENANCE_PATH] = oldPath.removePrefix("notes/")
+                        }
+                    }
+                    prefs[Keys.HISTORY_PATH]?.let { oldPath ->
+                        if (oldPath.startsWith("notes/")) {
+                            prefs[Keys.HISTORY_PATH] = oldPath.removePrefix("notes/")
+                        }
+                    }
+                    prefs[Keys.ROUTINES_PATH]?.let { oldPath ->
+                        if (oldPath.startsWith("notes/")) {
+                            prefs[Keys.ROUTINES_PATH] = oldPath.removePrefix("notes/")
+                        }
+                    }
+                    prefs.remove(Keys.MAINTENANCE_URI)
+                    prefs.remove(Keys.HISTORY_URI)
+                    prefs.remove(Keys.ROUTINES_URI)
+                }
+                prefs[Keys.MIGRATED_VERSION_CODE] = currentVersionCode
+            }
+        }
     }
 
     suspend fun updateSettings(transform: (VaultSettings) -> VaultSettings) {
@@ -98,7 +132,8 @@ class VaultSettingsRepository(private val context: Context) {
                 routinesUri = prefs[Keys.ROUTINES_URI]?.takeIf { it.isNotBlank() },
                 overtimeSoundEnabled = prefs[Keys.OVERTIME_SOUND] ?: true,
                 overtimeVibrateEnabled = prefs[Keys.OVERTIME_VIBRATE] ?: true,
-                themePreference = currentThemePref
+                themePreference = currentThemePref,
+                promptedVersionCode = prefs[Keys.PROMPTED_VERSION_CODE] ?: 0
             )
             val updated = transform(current)
             prefs[Keys.STORAGE_MODE] = updated.storageMode.name
@@ -112,6 +147,7 @@ class VaultSettingsRepository(private val context: Context) {
             prefs[Keys.OVERTIME_SOUND] = updated.overtimeSoundEnabled
             prefs[Keys.OVERTIME_VIBRATE] = updated.overtimeVibrateEnabled
             prefs[Keys.THEME_PREFERENCE] = updated.themePreference.name
+            prefs[Keys.PROMPTED_VERSION_CODE] = updated.promptedVersionCode
         }
     }
 }

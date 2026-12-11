@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.StorageMode
 import com.example.data.ThemePreference
 import com.example.data.VaultFileKind
@@ -20,10 +21,14 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class SettingsUiState(
+    val isLoaded: Boolean = false,
     val settings: VaultSettings = VaultSettings(),
     val hasAllFilesAccess: Boolean = false,
     val snackbarMessage: String? = null
-)
+) {
+    val shouldPromptSharedStorage: Boolean
+        get() = isLoaded && settings.promptedVersionCode < BuildConfig.VERSION_CODE
+}
 
 class SettingsViewModel(
     private val appContext: Context,
@@ -38,9 +43,11 @@ class SettingsViewModel(
 
     init {
         viewModelScope.launch {
+            settingsRepository.migrateForAppUpdate(BuildConfig.VERSION_CODE)
             settingsRepository.settingsFlow.collectLatest { settings ->
                 _uiState.update {
                     it.copy(
+                        isLoaded = true,
                         settings = settings,
                         hasAllFilesAccess = StoragePermissionHelper.hasAllFilesAccess(appContext)
                     )
@@ -57,7 +64,12 @@ class SettingsViewModel(
 
     fun setStorageMode(mode: StorageMode) {
         viewModelScope.launch {
-            settingsRepository.updateSettings { it.copy(storageMode = mode) }
+            settingsRepository.updateSettings {
+                it.copy(
+                    storageMode = mode,
+                    promptedVersionCode = BuildConfig.VERSION_CODE
+                )
+            }
         }
     }
 
@@ -104,14 +116,40 @@ class SettingsViewModel(
                 settingsRepository.updateSettings {
                     it.copy(
                         storageMode = StorageMode.EXTERNAL_VAULT,
-                        vaultRootPath = resolvedPath
+                        vaultRootPath = resolvedPath,
+                        maintenanceUri = null,
+                        historyUri = null,
+                        routinesUri = null,
+                        promptedVersionCode = BuildConfig.VERSION_CODE
                     )
                 }
-                _uiState.update { it.copy(snackbarMessage = "Vault folder set to $resolvedPath") }
+                _uiState.update { it.copy(snackbarMessage = "Shared storage folder set to $resolvedPath") }
             } else {
-                _uiState.update {
-                    it.copy(snackbarMessage = "Could not resolve direct path from folder picker. Enter the full path below.")
+                settingsRepository.updateSettings {
+                    it.copy(promptedVersionCode = BuildConfig.VERSION_CODE)
                 }
+                _uiState.update {
+                    it.copy(snackbarMessage = "Could not resolve direct path from folder picker. Enter the full path in Settings.")
+                }
+            }
+        }
+    }
+
+    fun dismissSharedStoragePromptUseSample() {
+        viewModelScope.launch {
+            settingsRepository.updateSettings {
+                it.copy(
+                    storageMode = StorageMode.INTERNAL_SAMPLE,
+                    promptedVersionCode = BuildConfig.VERSION_CODE
+                )
+            }
+        }
+    }
+
+    fun markSharedStoragePromptSeen() {
+        viewModelScope.launch {
+            settingsRepository.updateSettings {
+                it.copy(promptedVersionCode = BuildConfig.VERSION_CODE)
             }
         }
     }
@@ -132,17 +170,20 @@ class SettingsViewModel(
                     VaultFileKind.MAINTENANCE_TASKS -> current.copy(
                         storageMode = StorageMode.EXTERNAL_VAULT,
                         maintenanceFilePath = resolvedPath ?: current.maintenanceFilePath,
-                        maintenanceUri = uriString
+                        maintenanceUri = uriString,
+                        promptedVersionCode = BuildConfig.VERSION_CODE
                     )
                     VaultFileKind.MAINTENANCE_HISTORY -> current.copy(
                         storageMode = StorageMode.EXTERNAL_VAULT,
                         historyFilePath = resolvedPath ?: current.historyFilePath,
-                        historyUri = uriString
+                        historyUri = uriString,
+                        promptedVersionCode = BuildConfig.VERSION_CODE
                     )
                     VaultFileKind.ROUTINES -> current.copy(
                         storageMode = StorageMode.EXTERNAL_VAULT,
                         routinesFilePath = resolvedPath ?: current.routinesFilePath,
-                        routinesUri = uriString
+                        routinesUri = uriString,
+                        promptedVersionCode = BuildConfig.VERSION_CODE
                     )
                 }
             }

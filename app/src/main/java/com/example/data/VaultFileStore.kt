@@ -38,9 +38,9 @@ class VaultFileStore(private val context: Context) {
         get() = File(context.filesDir, "sample_vault")
 
     suspend fun ensureSampleVaultSeeded() = withContext(Dispatchers.IO) {
-        val tasksFile = resolveSampleFile("notes/maintenance-tasks-01.md")
-        val historyFile = resolveSampleFile("notes/maintenance-tasks-01.history.md")
-        val routinesFile = resolveSampleFile("notes/routines.md")
+        val tasksFile = resolveSampleFile("maintenance-tasks-01.md")
+        val historyFile = resolveSampleFile("maintenance-tasks-01.history.md")
+        val routinesFile = resolveSampleFile("routines.md")
 
         if (!tasksFile.exists()) {
             tasksFile.parentFile?.mkdirs()
@@ -57,9 +57,9 @@ class VaultFileStore(private val context: Context) {
     }
 
     suspend fun resetSampleVault() = withContext(Dispatchers.IO) {
-        val tasksFile = resolveSampleFile("notes/maintenance-tasks-01.md")
-        val historyFile = resolveSampleFile("notes/maintenance-tasks-01.history.md")
-        val routinesFile = resolveSampleFile("notes/routines.md")
+        val tasksFile = resolveSampleFile("maintenance-tasks-01.md")
+        val historyFile = resolveSampleFile("maintenance-tasks-01.history.md")
+        val routinesFile = resolveSampleFile("routines.md")
 
         tasksFile.parentFile?.mkdirs()
         tasksFile.writeText(MaintenanceMarkdownCodec.buildSampleTasksMarkdown())

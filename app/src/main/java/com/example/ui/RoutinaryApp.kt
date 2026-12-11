@@ -1,22 +1,34 @@
 package com.example.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.EventNote
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.EventNote
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -26,10 +38,12 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,6 +68,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.R
 import com.example.data.ThemePreference
+import com.example.ui.components.rememberAllFilesAccessLauncher
 import com.example.ui.maintenance.MaintenanceScreen
 import com.example.ui.maintenance.MaintenanceViewModel
 import com.example.ui.routines.RoutineViewModel
@@ -370,6 +385,85 @@ fun RoutinaryApp(
                 }
             }
         }
+        }
+
+        if (settingsState.shouldPromptSharedStorage) {
+            val requestAllFilesAccess = rememberAllFilesAccessLauncher {
+                settingsVm.refreshPermissionStatus()
+            }
+            val sharedFolderLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocumentTree()
+            ) { uri ->
+                uri?.let { settingsVm.onVaultFolderPicked(it) }
+            }
+
+            AlertDialog(
+                onDismissRequest = { },
+                icon = {
+                    Icon(
+                        imageVector = Icons.Rounded.FolderOpen,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                },
+                title = {
+                    Text("Select Shared Storage")
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Choose your shared Obsidian vault folder to sync:\n" +
+                                "• ${settingsState.settings.maintenanceFilePath}\n" +
+                                "• ${settingsState.settings.historyFilePath}\n" +
+                                "• ${settingsState.settings.routinesFilePath}",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        if (!settingsState.hasAllFilesAccess) {
+                            OutlinedButton(
+                                onClick = requestAllFilesAccess,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("prompt_grant_all_files_button")
+                            ) {
+                                Text("Grant All Files Access")
+                            }
+                        }
+                        Button(
+                            onClick = { sharedFolderLauncher.launch(null) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("prompt_select_shared_storage_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FolderOpen,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Select Shared Storage Folder")
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            settingsVm.markSharedStoragePromptSeen()
+                            navController.navigate(RoutinaryRoutes.SETTINGS)
+                        },
+                        modifier = Modifier.testTag("prompt_open_settings_button")
+                    ) {
+                        Text("Vault Settings")
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { settingsVm.dismissSharedStoragePromptUseSample() },
+                        modifier = Modifier.testTag("prompt_use_sample_button")
+                    ) {
+                        Text("Use Sample Vault")
+                    }
+                }
+            )
         }
     }
 }

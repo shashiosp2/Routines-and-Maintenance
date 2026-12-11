@@ -76,13 +76,17 @@ object StoragePermissionHelper {
         if (parts.isEmpty()) return null
         val volume = parts[0]
         val rel = if (parts.size > 1) parts[1] else ""
-        return if (volume.equals("primary", ignoreCase = true)) {
-            val root = Environment.getExternalStorageDirectory().absolutePath
-            if (rel.isEmpty()) root else "$root/$rel"
-        } else if (volume.equals("raw", ignoreCase = true) && rel.startsWith("/")) {
-            rel
-        } else {
-            null
+        return when {
+            volume.equals("primary", ignoreCase = true) -> {
+                val root = Environment.getExternalStorageDirectory().absolutePath
+                if (rel.isEmpty()) root else "$root/$rel"
+            }
+            volume.equals("home", ignoreCase = true) -> {
+                val docs = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS).absolutePath
+                if (rel.isEmpty()) docs else "$docs/$rel"
+            }
+            volume.equals("raw", ignoreCase = true) && rel.startsWith("/") -> rel
+            else -> null
         }
     }
 }
