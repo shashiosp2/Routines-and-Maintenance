@@ -8,6 +8,26 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 
+/**
+ * Pure overtime alert scheduling logic shared by the timer service and unit tests.
+ */
+object OvertimeAlertScheduler {
+    /**
+     * Returns the overtime minute bucket (0 when entering overtime at 1..59s,
+     * 1 at 60..119s, 2 at 120..179s, etc.) or null if no alert should fire now.
+     */
+    fun nextOvertimeMinuteToAlert(
+        elapsedSeconds: Int,
+        durationSeconds: Int,
+        lastAlertedMinute: Int
+    ): Int? {
+        if (elapsedSeconds <= durationSeconds) return null
+        val overtimeSeconds = elapsedSeconds - durationSeconds
+        val overtimeMinute = overtimeSeconds / 60
+        return if (overtimeMinute > lastAlertedMinute) overtimeMinute else null
+    }
+}
+
 class OvertimeAlertPlayer(private val context: Context) {
 
     fun triggerOvertimeAlert(playSound: Boolean, vibrate: Boolean) {

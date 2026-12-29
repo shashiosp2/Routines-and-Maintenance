@@ -8,7 +8,7 @@ import com.example.ui.RoutinaryApp
 import com.example.ui.RoutinaryContainer
 
 class MainActivity : ComponentActivity() {
-    private val container by lazy { RoutinaryContainer(applicationContext) }
+    private val container by lazy { RoutinaryContainer.getInstance(applicationContext) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

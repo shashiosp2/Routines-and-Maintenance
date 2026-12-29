@@ -12,6 +12,7 @@ import com.example.data.VaultFileKind
 import com.example.data.VaultFileStore
 import com.example.data.VaultSettings
 import com.example.data.VaultSettingsRepository
+import com.example.platform.RoutineReminderScheduler
 import com.example.platform.StoragePermissionHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -45,6 +46,7 @@ class SettingsViewModel(
         viewModelScope.launch {
             settingsRepository.migrateForAppUpdate(BuildConfig.VERSION_CODE)
             settingsRepository.settingsFlow.collectLatest { settings ->
+                RoutineReminderScheduler.syncAll(appContext, settings)
                 _uiState.update {
                     it.copy(
                         isLoaded = true,
@@ -215,6 +217,46 @@ class SettingsViewModel(
         viewModelScope.launch {
             val next = if (currentlyDark) ThemePreference.LIGHT else ThemePreference.DARK
             settingsRepository.updateSettings { it.copy(themePreference = next) }
+        }
+    }
+
+    fun setMorningReminderEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.updateSettings { it.copy(morningReminderEnabled = enabled) }
+        }
+    }
+
+    fun setMorningReminderTime(hour: Int, minute: Int) {
+        viewModelScope.launch {
+            settingsRepository.updateSettings {
+                it.copy(
+                    morningReminderEnabled = true,
+                    morningReminderHour = hour.coerceIn(0, 23),
+                    morningReminderMinute = minute.coerceIn(0, 59)
+                )
+            }
+            val label = RoutineReminderScheduler.formatTime12Hour(hour, minute)
+            _uiState.update { it.copy(snackbarMessage = "Morning reminder set for $label") }
+        }
+    }
+
+    fun setNightReminderEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.updateSettings { it.copy(nightReminderEnabled = enabled) }
+        }
+    }
+
+    fun setNightReminderTime(hour: Int, minute: Int) {
+        viewModelScope.launch {
+            settingsRepository.updateSettings {
+                it.copy(
+                    nightReminderEnabled = true,
+                    nightReminderHour = hour.coerceIn(0, 23),
+                    nightReminderMinute = minute.coerceIn(0, 59)
+                )
+            }
+            val label = RoutineReminderScheduler.formatTime12Hour(hour, minute)
+            _uiState.update { it.copy(snackbarMessage = "Night reminder set for $label") }
         }
     }
 

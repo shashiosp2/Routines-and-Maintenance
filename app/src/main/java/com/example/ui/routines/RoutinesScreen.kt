@@ -1,9 +1,15 @@
 package com.example.ui.routines
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -52,11 +58,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -85,6 +95,32 @@ fun RoutinesScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    var pendingRoutineToStart by remember { mutableStateOf<Routine?>(null) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        pendingRoutineToStart?.let { routine ->
+            pendingRoutineToStart = null
+            onStartRoutine(routine)
+        }
+    }
+
+    val startRoutineWithNotifPermission: (Routine) -> Unit = { routine ->
+        val needsNotifPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        if (needsNotifPermission) {
+            pendingRoutineToStart = routine
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            onStartRoutine(routine)
+        }
+    }
+
     if (uiState.screenMode == RoutineScreenMode.PLAY) {
         BackHandler { onCloseAndReset() }
     } else if (uiState.screenMode == RoutineScreenMode.SUMMARY) {
@@ -107,7 +143,7 @@ fun RoutinesScreen(
                     uiState = uiState,
                     onRefresh = onRefresh,
                     onToggleShowAllDays = onToggleShowAllDays,
-                    onStartRoutine = onStartRoutine,
+                    onStartRoutine = startRoutineWithNotifPermission,
                     onInitializeStarterFiles = onInitializeStarterFiles,
                     onOpenSettings = onOpenSettings
                 )
@@ -480,7 +516,7 @@ private fun RoutinePlayContent(
                     "${task.durationSeconds} sec scheduled"
                 }
                 Text(
-                    text = if (uiState.isOvertime) "$scheduledLabel • OVERTIME" else scheduledLabel,
+                    text = if (uiState.isOvertime) "$scheduledLabel • OVERTIME (1m alerts)" else scheduledLabel,
                     style = MaterialTheme.typography.labelLarge,
                     color = if (uiState.isOvertime) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                 )

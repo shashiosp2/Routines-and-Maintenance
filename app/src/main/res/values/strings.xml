@@ -15,4 +15,16 @@
     <string name="cd_back">Navigate back</string>
     <string name="cd_switch_to_light">Switch to light mode</string>
     <string name="cd_switch_to_dark">Switch to dark mode</string>
+    <string name="notif_channel_routine_name">Live Routine Timer</string>
+    <string name="notif_channel_routine_desc">Shows live countdown and count-up overtime progress while a routine runs.</string>
+    <string name="notif_action_pause">Pause</string>
+    <string name="notif_action_resume">Resume</string>
+    <string name="notif_action_complete">Complete</string>
+    <string name="notif_action_stop">Stop</string>
+    <string name="notif_channel_reminder_name">Daily Routine Reminders</string>
+    <string name="notif_channel_reminder_desc">Scheduled morning and night reminders to start your routines.</string>
+    <string name="notif_morning_title">Morning Routine</string>
+    <string name="notif_morning_body">Time to start your morning routine.</string>
+    <string name="notif_night_title">Night Routine</string>
+    <string name="notif_night_body">Time to wind down with your night routine.</string>
 </resources>

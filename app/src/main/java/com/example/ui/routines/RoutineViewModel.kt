@@ -9,13 +9,13 @@ import com.example.data.RoutineMarkdownCodec
 import com.example.data.RoutineTask
 import com.example.data.StorageMode
 import com.example.data.VaultFileKind
-import com.example.data.VaultFileStore
 import com.example.data.VaultReadResult
 import com.example.data.VaultSettings
-import com.example.data.VaultSettingsRepository
 import com.example.data.VaultWriteResult
-import com.example.platform.OvertimeAlertPlayer
+import com.example.platform.RoutineTimerService
 import com.example.platform.StoragePermissionHelper
+import com.example.ui.RoutinaryContainer
+import com.example.ui.RoutinePauseSnapshot
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -60,10 +60,11 @@ data class RoutineUiState(
 
 class RoutineViewModel(
     private val appContext: Context,
-    private val settingsRepository: VaultSettingsRepository,
-    private val vaultFileStore: VaultFileStore,
-    private val overtimeAlertPlayer: OvertimeAlertPlayer
+    private val container: RoutinaryContainer
 ) : ViewModel() {
+
+    private val settingsRepository = container.settingsRepository
+    private val vaultFileStore = container.vaultFileStore
 
     private val _uiState = MutableStateFlow(RoutineUiState())
     val uiState: StateFlow<RoutineUiState> = _uiState.asStateFlow()
@@ -72,7 +73,6 @@ class RoutineViewModel(
     private var rawRoutinesMarkdown: String = ""
     private var tickerJob: Job? = null
     private var pausedElapsedSeconds: Int = 0
-    private var overtimeAlertFiredStepKey: String? = null
 
     init {
         viewModelScope.launch {
@@ -88,14 +88,62 @@ class RoutineViewModel(
                 }
             }
         }
+        viewModelScope.launch {
+            container.pausedSession.collect { pausedSnapshot ->
+                val state = _uiState.value
+                val routine = state.activeRoutine ?: return@collect
+                val task = state.currentTask ?: return@collect
+
+                if (pausedSnapshot != null &&
+                    pausedSnapshot.routineName == routine.name &&
+                    pausedSnapshot.taskName == task.name &&
+                    pausedSnapshot.taskIndex == state.currentTaskIndex
+                ) {
+                    pausedElapsedSeconds = pausedSnapshot.pausedElapsedSeconds
+                    stopTicker()
+                    val isOvertime = pausedElapsedSeconds > task.durationSeconds
+                    val displaySeconds = if (isOvertime) {
+                        pausedElapsedSeconds - task.durationSeconds
+                    } else {
+                        (task.durationSeconds - pausedElapsedSeconds).coerceAtLeast(0)
+                    }
+                    val progress = if (isOvertime || task.durationSeconds <= 0) {
+                        0f
+                    } else {
+                        (displaySeconds.toFloat() / task.durationSeconds.toFloat()).coerceIn(0f, 1f)
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isRunning = false,
+                            timerSeconds = displaySeconds,
+                            isOvertime = isOvertime,
+                            progressFraction = progress
+                        )
+                    }
+                } else if (pausedSnapshot == null && state.screenMode == RoutineScreenMode.PLAY && !state.isRunning) {
+                    loadRoutines()
+                }
+            }
+        }
+        viewModelScope.launch {
+            container.routineFinishedEvents.collect { event ->
+                stopTicker()
+                pausedElapsedSeconds = 0
+                _uiState.update {
+                    it.copy(
+                        screenMode = RoutineScreenMode.SUMMARY,
+                        isRunning = false,
+                        summaryRoutineName = event.routineName,
+                        summaryTaskCount = event.taskCount,
+                        summaryTotalMinutes = event.totalMinutes
+                    )
+                }
+            }
+        }
     }
 
     fun onResumeLifecycle() {
-        if (_uiState.value.screenMode == RoutineScreenMode.PLAY && _uiState.value.isRunning) {
-            recomputeTimerFromStartTime(triggerAlertIfNewlyOvertime = true)
-        } else {
-            loadRoutines()
-        }
+        loadRoutines()
     }
 
     fun refresh() {
@@ -128,6 +176,7 @@ class RoutineViewModel(
                 }
                 is VaultReadResult.MissingAllFilesAccess -> {
                     stopTicker()
+                    RoutineTimerService.stop(appContext)
                     _uiState.update {
                         it.copy(
                             isLoading = false,
@@ -141,6 +190,7 @@ class RoutineViewModel(
                 }
                 is VaultReadResult.FileNotFound -> {
                     stopTicker()
+                    RoutineTimerService.stop(appContext)
                     _uiState.update {
                         it.copy(
                             isLoading = false,
@@ -181,11 +231,20 @@ class RoutineViewModel(
         if (activeRoutine != null) {
             val lastStartedIndex = activeRoutine.tasks.indexOfLast { it.startTimeEpochMs != null }
                 .coerceAtLeast(0)
-            val wasPausedOnSameTask = !_uiState.value.isRunning &&
-                _uiState.value.screenMode == RoutineScreenMode.PLAY &&
-                _uiState.value.activeRoutine?.name == activeRoutine.name &&
-                _uiState.value.currentTaskIndex == lastStartedIndex
+            val activeTask = activeRoutine.tasks[lastStartedIndex]
+            val pausedSnapshot = container.pausedSession.value
+            val isPausedOnThisTask = pausedSnapshot != null &&
+                pausedSnapshot.routineName == activeRoutine.name &&
+                pausedSnapshot.taskName == activeTask.name &&
+                pausedSnapshot.taskIndex == lastStartedIndex
 
+            if (isPausedOnThisTask && pausedSnapshot != null) {
+                pausedElapsedSeconds = pausedSnapshot.pausedElapsedSeconds
+            } else if (pausedSnapshot != null) {
+                container.setPausedSession(null)
+            }
+
+            val isNowRunning = !isPausedOnThisTask
             _uiState.update {
                 it.copy(
                     isLoading = false,
@@ -196,15 +255,35 @@ class RoutineViewModel(
                     activeRoutine = activeRoutine,
                     currentTaskIndex = lastStartedIndex,
                     screenMode = RoutineScreenMode.PLAY,
-                    isRunning = !wasPausedOnSameTask
+                    isRunning = isNowRunning
                 )
             }
-            if (!wasPausedOnSameTask) {
-                recomputeTimerFromStartTime(triggerAlertIfNewlyOvertime = false)
+
+            val elapsedForUi = if (isNowRunning) {
+                val start = activeTask.startTimeEpochMs ?: System.currentTimeMillis()
+                ((System.currentTimeMillis() - start) / 1000L).toInt().coerceAtLeast(0)
+            } else {
+                pausedElapsedSeconds
+            }
+            updateUiTimerMetrics(activeTask, elapsedForUi)
+
+            syncForegroundService(
+                routine = activeRoutine,
+                taskIndex = lastStartedIndex,
+                isRunning = isNowRunning,
+                pausedElapsed = pausedElapsedSeconds,
+                triggerIfAlreadyOvertime = false
+            )
+
+            if (isNowRunning) {
                 startTicker()
+            } else {
+                stopTicker()
             }
         } else {
             stopTicker()
+            container.setPausedSession(null)
+            RoutineTimerService.stop(appContext)
             val nextMode = if (_uiState.value.screenMode == RoutineScreenMode.SUMMARY) {
                 RoutineScreenMode.SUMMARY
             } else {
@@ -235,8 +314,8 @@ class RoutineViewModel(
         }
 
         viewModelScope.launch {
-            overtimeAlertFiredStepKey = null
             pausedElapsedSeconds = 0
+            container.setPausedSession(null)
             val now = System.currentTimeMillis()
             val cleared = RoutineMarkdownCodec.resetRoutineTimestamps(rawRoutinesMarkdown, todayEquivalent.name)
             val updated = RoutineMarkdownCodec.updateTaskStartTime(
@@ -257,7 +336,6 @@ class RoutineViewModel(
         val task = state.currentTask ?: return
 
         if (state.isRunning) {
-            // Pause: capture elapsed seconds so far
             val start = task.startTimeEpochMs
             pausedElapsedSeconds = if (start != null) {
                 ((System.currentTimeMillis() - start) / 1000L).toInt().coerceAtLeast(0)
@@ -266,10 +344,25 @@ class RoutineViewModel(
                 else (task.durationSeconds - state.timerSeconds).coerceAtLeast(0)
             }
             stopTicker()
+            container.setPausedSession(
+                RoutinePauseSnapshot(
+                    routineName = routine.name,
+                    taskName = task.name,
+                    taskIndex = state.currentTaskIndex,
+                    pausedElapsedSeconds = pausedElapsedSeconds
+                )
+            )
             _uiState.update { it.copy(isRunning = false) }
+            syncForegroundService(
+                routine = routine,
+                taskIndex = state.currentTaskIndex,
+                isRunning = false,
+                pausedElapsed = pausedElapsedSeconds,
+                triggerIfAlreadyOvertime = false
+            )
         } else {
-            // Resume: shift startTime backwards by pausedElapsedSeconds and persist
             val adjustedStartTime = System.currentTimeMillis() - (pausedElapsedSeconds * 1000L)
+            container.setPausedSession(null)
             viewModelScope.launch {
                 val updated = RoutineMarkdownCodec.updateTaskStartTime(
                     markdown = rawRoutinesMarkdown,
@@ -279,7 +372,14 @@ class RoutineViewModel(
                 )
                 _uiState.update { it.copy(isRunning = true) }
                 writeRoutinesMarkdown(updated) {
-                    recomputeTimerFromStartTime(triggerAlertIfNewlyOvertime = false)
+                    syncForegroundService(
+                        routine = routine,
+                        taskIndex = state.currentTaskIndex,
+                        startTimeOverrideMs = adjustedStartTime,
+                        isRunning = true,
+                        pausedElapsed = 0,
+                        triggerIfAlreadyOvertime = false
+                    )
                     startTicker()
                 }
             }
@@ -300,21 +400,23 @@ class RoutineViewModel(
         val nextIndex = state.currentTaskIndex + 1
 
         viewModelScope.launch {
-            overtimeAlertFiredStepKey = null
             pausedElapsedSeconds = 0
+            container.setPausedSession(null)
             if (nextIndex < routine.tasks.size) {
                 val nextTask = routine.tasks[nextIndex]
+                val now = System.currentTimeMillis()
                 val updated = RoutineMarkdownCodec.updateTaskStartTime(
                     markdown = rawRoutinesMarkdown,
                     routineName = routine.name,
                     taskName = nextTask.name,
-                    timestampMs = System.currentTimeMillis()
+                    timestampMs = now
                 )
                 writeRoutinesMarkdown(updated) {
                     loadRoutines()
                 }
             } else {
                 stopTicker()
+                RoutineTimerService.stop(appContext)
                 val resetMd = RoutineMarkdownCodec.resetRoutineTimestamps(rawRoutinesMarkdown, routine.name)
                 writeRoutinesMarkdown(resetMd) {
                     _uiState.update {
@@ -335,8 +437,9 @@ class RoutineViewModel(
         val routine = _uiState.value.activeRoutine ?: return
         viewModelScope.launch {
             stopTicker()
-            overtimeAlertFiredStepKey = null
             pausedElapsedSeconds = 0
+            container.setPausedSession(null)
+            RoutineTimerService.stop(appContext)
             val resetMd = RoutineMarkdownCodec.resetRoutineTimestamps(rawRoutinesMarkdown, routine.name)
             writeRoutinesMarkdown(resetMd) {
                 _uiState.update {
@@ -366,25 +469,19 @@ class RoutineViewModel(
         tickerJob?.cancel()
         tickerJob = viewModelScope.launch {
             while (isActive) {
-                recomputeTimerFromStartTime(triggerAlertIfNewlyOvertime = true)
+                val state = _uiState.value
+                val task = state.currentTask
+                val start = task?.startTimeEpochMs
+                if (state.screenMode == RoutineScreenMode.PLAY && state.isRunning && task != null && start != null) {
+                    val elapsedSec = ((System.currentTimeMillis() - start) / 1000L).toInt().coerceAtLeast(0)
+                    updateUiTimerMetrics(task, elapsedSec)
+                }
                 delay(1000L)
             }
         }
     }
 
-    private fun stopTicker() {
-        tickerJob?.cancel()
-        tickerJob = null
-    }
-
-    private fun recomputeTimerFromStartTime(triggerAlertIfNewlyOvertime: Boolean) {
-        val state = _uiState.value
-        if (state.screenMode != RoutineScreenMode.PLAY || !state.isRunning) return
-        val routine = state.activeRoutine ?: return
-        val task = state.currentTask ?: return
-        val start = task.startTimeEpochMs ?: return
-
-        val elapsedSec = ((System.currentTimeMillis() - start) / 1000L).toInt().coerceAtLeast(0)
+    private fun updateUiTimerMetrics(task: RoutineTask, elapsedSec: Int) {
         val isOvertime = elapsedSec > task.durationSeconds
         val displaySeconds = if (isOvertime) {
             elapsedSec - task.durationSeconds
@@ -396,16 +493,6 @@ class RoutineViewModel(
         } else {
             (displaySeconds.toFloat() / task.durationSeconds.toFloat()).coerceIn(0f, 1f)
         }
-
-        val stepKey = "${routine.name}::${state.currentTaskIndex}::${task.name}"
-        if (triggerAlertIfNewlyOvertime && isOvertime && overtimeAlertFiredStepKey != stepKey) {
-            overtimeAlertFiredStepKey = stepKey
-            overtimeAlertPlayer.triggerOvertimeAlert(
-                playSound = currentSettings.overtimeSoundEnabled,
-                vibrate = currentSettings.overtimeVibrateEnabled
-            )
-        }
-
         _uiState.update {
             it.copy(
                 timerSeconds = displaySeconds,
@@ -413,6 +500,35 @@ class RoutineViewModel(
                 progressFraction = progress
             )
         }
+    }
+
+    private fun syncForegroundService(
+        routine: Routine,
+        taskIndex: Int,
+        startTimeOverrideMs: Long? = null,
+        isRunning: Boolean,
+        pausedElapsed: Int,
+        triggerIfAlreadyOvertime: Boolean
+    ) {
+        val task = routine.tasks.getOrNull(taskIndex) ?: return
+        val startMs = startTimeOverrideMs ?: task.startTimeEpochMs ?: System.currentTimeMillis()
+        RoutineTimerService.sync(
+            context = appContext,
+            routineName = routine.name,
+            taskName = task.name,
+            taskIndex = taskIndex,
+            totalTasks = routine.tasks.size,
+            durationSeconds = task.durationSeconds,
+            startTimeEpochMs = startMs,
+            isRunning = isRunning,
+            pausedElapsedSeconds = pausedElapsed,
+            triggerIfAlreadyOvertime = triggerIfAlreadyOvertime
+        )
+    }
+
+    private fun stopTicker() {
+        tickerJob?.cancel()
+        tickerJob = null
     }
 
     private suspend fun writeRoutinesMarkdown(updatedContent: String, onSuccess: () -> Unit) {

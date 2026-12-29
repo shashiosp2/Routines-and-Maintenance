@@ -369,6 +369,10 @@ fun RoutinaryApp(
                             onMarkdownFilePicked = settingsVm::onMarkdownFilePicked,
                             onSetOvertimeSound = settingsVm::setOvertimeSound,
                             onSetOvertimeVibrate = settingsVm::setOvertimeVibrate,
+                            onSetMorningReminderEnabled = settingsVm::setMorningReminderEnabled,
+                            onSetMorningReminderTime = settingsVm::setMorningReminderTime,
+                            onSetNightReminderEnabled = settingsVm::setNightReminderEnabled,
+                            onSetNightReminderTime = settingsVm::setNightReminderTime,
                             onInitializeExternalFiles = settingsVm::initializeExternalFiles,
                             onResetSampleVault = settingsVm::resetSampleVault
                         )

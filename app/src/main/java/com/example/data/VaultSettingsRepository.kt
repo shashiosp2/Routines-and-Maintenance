@@ -37,7 +37,13 @@ data class VaultSettings(
     val overtimeSoundEnabled: Boolean = true,
     val overtimeVibrateEnabled: Boolean = true,
     val themePreference: ThemePreference = ThemePreference.SYSTEM,
-    val promptedVersionCode: Int = 0
+    val promptedVersionCode: Int = 0,
+    val morningReminderEnabled: Boolean = true,
+    val morningReminderHour: Int = 6,
+    val morningReminderMinute: Int = 0,
+    val nightReminderEnabled: Boolean = true,
+    val nightReminderHour: Int = 21,
+    val nightReminderMinute: Int = 0
 )
 
 class VaultSettingsRepository(private val context: Context) {
@@ -56,6 +62,12 @@ class VaultSettingsRepository(private val context: Context) {
         val THEME_PREFERENCE = stringPreferencesKey("theme_preference")
         val MIGRATED_VERSION_CODE = intPreferencesKey("migrated_version_code")
         val PROMPTED_VERSION_CODE = intPreferencesKey("prompted_version_code")
+        val MORNING_REMINDER_ENABLED = booleanPreferencesKey("morning_reminder_enabled")
+        val MORNING_REMINDER_HOUR = intPreferencesKey("morning_reminder_hour")
+        val MORNING_REMINDER_MINUTE = intPreferencesKey("morning_reminder_minute")
+        val NIGHT_REMINDER_ENABLED = booleanPreferencesKey("night_reminder_enabled")
+        val NIGHT_REMINDER_HOUR = intPreferencesKey("night_reminder_hour")
+        val NIGHT_REMINDER_MINUTE = intPreferencesKey("night_reminder_minute")
     }
 
     val settingsFlow: Flow<VaultSettings> = context.vaultDataStore.data.map { prefs ->
@@ -79,7 +91,13 @@ class VaultSettingsRepository(private val context: Context) {
             overtimeSoundEnabled = prefs[Keys.OVERTIME_SOUND] ?: true,
             overtimeVibrateEnabled = prefs[Keys.OVERTIME_VIBRATE] ?: true,
             themePreference = themePref,
-            promptedVersionCode = prefs[Keys.PROMPTED_VERSION_CODE] ?: 0
+            promptedVersionCode = prefs[Keys.PROMPTED_VERSION_CODE] ?: 0,
+            morningReminderEnabled = prefs[Keys.MORNING_REMINDER_ENABLED] ?: defaultSettings.morningReminderEnabled,
+            morningReminderHour = (prefs[Keys.MORNING_REMINDER_HOUR] ?: defaultSettings.morningReminderHour).coerceIn(0, 23),
+            morningReminderMinute = (prefs[Keys.MORNING_REMINDER_MINUTE] ?: defaultSettings.morningReminderMinute).coerceIn(0, 59),
+            nightReminderEnabled = prefs[Keys.NIGHT_REMINDER_ENABLED] ?: defaultSettings.nightReminderEnabled,
+            nightReminderHour = (prefs[Keys.NIGHT_REMINDER_HOUR] ?: defaultSettings.nightReminderHour).coerceIn(0, 23),
+            nightReminderMinute = (prefs[Keys.NIGHT_REMINDER_MINUTE] ?: defaultSettings.nightReminderMinute).coerceIn(0, 59)
         )
     }
 
@@ -133,7 +151,13 @@ class VaultSettingsRepository(private val context: Context) {
                 overtimeSoundEnabled = prefs[Keys.OVERTIME_SOUND] ?: true,
                 overtimeVibrateEnabled = prefs[Keys.OVERTIME_VIBRATE] ?: true,
                 themePreference = currentThemePref,
-                promptedVersionCode = prefs[Keys.PROMPTED_VERSION_CODE] ?: 0
+                promptedVersionCode = prefs[Keys.PROMPTED_VERSION_CODE] ?: 0,
+                morningReminderEnabled = prefs[Keys.MORNING_REMINDER_ENABLED] ?: defaults.morningReminderEnabled,
+                morningReminderHour = (prefs[Keys.MORNING_REMINDER_HOUR] ?: defaults.morningReminderHour).coerceIn(0, 23),
+                morningReminderMinute = (prefs[Keys.MORNING_REMINDER_MINUTE] ?: defaults.morningReminderMinute).coerceIn(0, 59),
+                nightReminderEnabled = prefs[Keys.NIGHT_REMINDER_ENABLED] ?: defaults.nightReminderEnabled,
+                nightReminderHour = (prefs[Keys.NIGHT_REMINDER_HOUR] ?: defaults.nightReminderHour).coerceIn(0, 23),
+                nightReminderMinute = (prefs[Keys.NIGHT_REMINDER_MINUTE] ?: defaults.nightReminderMinute).coerceIn(0, 59)
             )
             val updated = transform(current)
             prefs[Keys.STORAGE_MODE] = updated.storageMode.name
@@ -148,6 +172,12 @@ class VaultSettingsRepository(private val context: Context) {
             prefs[Keys.OVERTIME_VIBRATE] = updated.overtimeVibrateEnabled
             prefs[Keys.THEME_PREFERENCE] = updated.themePreference.name
             prefs[Keys.PROMPTED_VERSION_CODE] = updated.promptedVersionCode
+            prefs[Keys.MORNING_REMINDER_ENABLED] = updated.morningReminderEnabled
+            prefs[Keys.MORNING_REMINDER_HOUR] = updated.morningReminderHour.coerceIn(0, 23)
+            prefs[Keys.MORNING_REMINDER_MINUTE] = updated.morningReminderMinute.coerceIn(0, 59)
+            prefs[Keys.NIGHT_REMINDER_ENABLED] = updated.nightReminderEnabled
+            prefs[Keys.NIGHT_REMINDER_HOUR] = updated.nightReminderHour.coerceIn(0, 23)
+            prefs[Keys.NIGHT_REMINDER_MINUTE] = updated.nightReminderMinute.coerceIn(0, 59)
         }
     }
 }

@@ -1,8 +1,12 @@
 package com.example.ui.settings
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,18 +22,24 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -41,14 +51,24 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.StorageMode
 import com.example.data.VaultFileKind
+import com.example.platform.RoutineReminderKind
+import com.example.platform.RoutineReminderScheduler
 import com.example.ui.components.rememberAllFilesAccessLauncher
 import com.example.ui.theme.LocalRoutinaryColors
 
@@ -65,10 +85,35 @@ fun SettingsScreen(
     onMarkdownFilePicked: (VaultFileKind, Uri) -> Unit,
     onSetOvertimeSound: (Boolean) -> Unit,
     onSetOvertimeVibrate: (Boolean) -> Unit,
+    onSetMorningReminderEnabled: (Boolean) -> Unit,
+    onSetMorningReminderTime: (Int, Int) -> Unit,
+    onSetNightReminderEnabled: (Boolean) -> Unit,
+    onSetNightReminderTime: (Int, Int) -> Unit,
     onInitializeExternalFiles: () -> Unit,
     onResetSampleVault: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    var editingReminder by remember { mutableStateOf<RoutineReminderKind?>(null) }
+    var hasNotificationPermission by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotificationPermission = granted
+    }
+    val requestNotificationPermissionIfNeeded: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
     val requestAllFilesAccess = rememberAllFilesAccessLauncher(onRefreshPermissionStatus)
 
     val folderPickerLauncher = rememberLauncherForActivityResult(
@@ -380,7 +425,7 @@ fun SettingsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Sound Chime", style = MaterialTheme.typography.bodyLarge)
                             Text(
-                                "Play a gentle notification tone when a step enters overtime",
+                                "Play a tone when entering overtime and for each minute counted up",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -402,7 +447,7 @@ fun SettingsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Haptic Vibration", style = MaterialTheme.typography.bodyLarge)
                             Text(
-                                "Vibrate when a routine step exceeds its scheduled time",
+                                "Vibrate when entering overtime and for each minute counted up",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -413,12 +458,257 @@ fun SettingsScreen(
                             modifier = Modifier.testTag("overtime_vibrate_switch")
                         )
                     }
+
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        Spacer(modifier = Modifier.height(4.dp))
+                        OutlinedButton(
+                            onClick = {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_enable_notifications_button")
+                        ) {
+                            Text("Enable Live Timer Notifications")
+                        }
+                    }
+                }
+            }
+
+            // Daily Routine Reminders Card
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                ),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Schedule,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Daily Routine Reminders",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Text(
+                        text = "Fixed daily notifications to start your morning and night routines.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    ReminderScheduleRow(
+                        title = "Morning Routine",
+                        icon = Icons.Rounded.WbSunny,
+                        timeLabel = RoutineReminderScheduler.formatTime12Hour(
+                            uiState.settings.morningReminderHour,
+                            uiState.settings.morningReminderMinute
+                        ),
+                        enabled = uiState.settings.morningReminderEnabled,
+                        onTimeClick = { editingReminder = RoutineReminderKind.MORNING },
+                        onToggle = { enabled ->
+                            if (enabled) requestNotificationPermissionIfNeeded()
+                            onSetMorningReminderEnabled(enabled)
+                        },
+                        timeButtonTestTag = "morning_reminder_time_button",
+                        switchTestTag = "morning_reminder_switch"
+                    )
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                    ReminderScheduleRow(
+                        title = "Night Routine",
+                        icon = Icons.Rounded.Bedtime,
+                        timeLabel = RoutineReminderScheduler.formatTime12Hour(
+                            uiState.settings.nightReminderHour,
+                            uiState.settings.nightReminderMinute
+                        ),
+                        enabled = uiState.settings.nightReminderEnabled,
+                        onTimeClick = { editingReminder = RoutineReminderKind.NIGHT },
+                        onToggle = { enabled ->
+                            if (enabled) requestNotificationPermissionIfNeeded()
+                            onSetNightReminderEnabled(enabled)
+                        },
+                        timeButtonTestTag = "night_reminder_time_button",
+                        switchTestTag = "night_reminder_switch"
+                    )
+
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        OutlinedButton(
+                            onClick = requestNotificationPermissionIfNeeded,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_enable_reminder_notifications_button")
+                        ) {
+                            Text("Allow Routine Notifications")
+                        }
+                    }
                 }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
         }
     }
+
+    editingReminder?.let { kind ->
+        val isMorning = kind == RoutineReminderKind.MORNING
+        RoutineTimePickerDialog(
+            title = if (isMorning) "Morning Routine Time" else "Night Routine Time",
+            initialHour = if (isMorning) {
+                uiState.settings.morningReminderHour
+            } else {
+                uiState.settings.nightReminderHour
+            },
+            initialMinute = if (isMorning) {
+                uiState.settings.morningReminderMinute
+            } else {
+                uiState.settings.nightReminderMinute
+            },
+            onDismiss = { editingReminder = null },
+            onConfirm = { hour, minute ->
+                requestNotificationPermissionIfNeeded()
+                if (isMorning) {
+                    onSetMorningReminderTime(hour, minute)
+                } else {
+                    onSetNightReminderTime(hour, minute)
+                }
+                editingReminder = null
+            }
+        )
+    }
+}
+
+@Composable
+private fun ReminderScheduleRow(
+    title: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    timeLabel: String,
+    enabled: Boolean,
+    onTimeClick: () -> Unit,
+    onToggle: (Boolean) -> Unit,
+    timeButtonTestTag: String,
+    switchTestTag: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (enabled) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = if (enabled) "Repeats daily at $timeLabel" else "Off ($timeLabel)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = onTimeClick,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag(timeButtonTestTag)
+            ) {
+                Text(
+                    text = timeLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Switch(
+                checked = enabled,
+                onCheckedChange = onToggle,
+                modifier = Modifier.testTag(switchTestTag)
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RoutineTimePickerDialog(
+    title: String,
+    initialHour: Int,
+    initialMinute: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (Int, Int) -> Unit
+) {
+    val timePickerState = rememberTimePickerState(
+        initialHour = initialHour.coerceIn(0, 23),
+        initialMinute = initialMinute.coerceIn(0, 59),
+        is24Hour = false
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            TimePicker(state = timePickerState)
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("reminder_time_cancel_button")
+            ) {
+                Text("Cancel")
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(timePickerState.hour, timePickerState.minute) },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("reminder_time_save_button")
+            ) {
+                Text("Save")
+            }
+        }
+    )
 }
 
 @Composable
