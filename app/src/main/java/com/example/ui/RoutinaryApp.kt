@@ -34,8 +34,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
@@ -68,6 +66,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.R
 import com.example.data.ThemePreference
+import com.example.ui.components.BottomCarouselNavBar
+import com.example.ui.components.CarouselNavItem
 import com.example.ui.components.rememberAllFilesAccessLauncher
 import com.example.ui.maintenance.MaintenanceScreen
 import com.example.ui.maintenance.MaintenanceViewModel
@@ -90,7 +90,7 @@ fun RoutinaryApp(
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route ?: RoutinaryRoutes.MAINTENANCE
+    val currentRoute = backStackEntry?.destination?.route ?: RoutinaryRoutes.ROUTINES
 
     val maintenanceVm: MaintenanceViewModel = viewModel(factory = container.viewModelFactory)
     val routineVm: RoutineViewModel = viewModel(factory = container.viewModelFactory)
@@ -212,9 +212,9 @@ fun RoutinaryApp(
                         },
                     title = {
                         val titleText = when (currentRoute) {
-                            RoutinaryRoutes.ROUTINES -> "My Routines"
+                            RoutinaryRoutes.MAINTENANCE -> "Maintenance"
                             RoutinaryRoutes.SETTINGS -> "Vault & Settings"
-                            else -> "Maintenance"
+                            else -> "My Routines"
                         }
                         Text(
                             text = titleText,
@@ -250,40 +250,31 @@ fun RoutinaryApp(
             },
             bottomBar = {
                 if (!isSettingsRoute && !useNavigationRail) {
-                    NavigationBar {
-                        NavigationBarItem(
-                            selected = currentRoute == RoutinaryRoutes.MAINTENANCE,
-                            onClick = { navigateToPrimaryTab(RoutinaryRoutes.MAINTENANCE) },
-                            icon = {
-                                Icon(
-                                    imageVector = if (currentRoute == RoutinaryRoutes.MAINTENANCE) {
-                                        Icons.Rounded.EventNote
-                                    } else {
-                                        Icons.Outlined.EventNote
-                                    },
-                                    contentDescription = null
-                                )
-                            },
-                            label = { Text(stringResource(R.string.nav_maintenance)) },
-                            modifier = Modifier.testTag("bottom_nav_maintenance")
-                        )
-                        NavigationBarItem(
-                            selected = currentRoute == RoutinaryRoutes.ROUTINES,
-                            onClick = { navigateToPrimaryTab(RoutinaryRoutes.ROUTINES) },
-                            icon = {
-                                Icon(
-                                    imageVector = if (currentRoute == RoutinaryRoutes.ROUTINES) {
-                                        Icons.Rounded.Timer
-                                    } else {
-                                        Icons.Outlined.Timer
-                                    },
-                                    contentDescription = null
-                                )
-                            },
-                            label = { Text(stringResource(R.string.nav_routines)) },
-                            modifier = Modifier.testTag("bottom_nav_routines")
+                    val routinesLabel = stringResource(R.string.nav_routines)
+                    val maintenanceLabel = stringResource(R.string.nav_maintenance)
+                    val navItems = remember(routinesLabel, maintenanceLabel) {
+                        listOf(
+                            CarouselNavItem(
+                                route = RoutinaryRoutes.ROUTINES,
+                                label = routinesLabel,
+                                selectedIcon = Icons.Rounded.Timer,
+                                unselectedIcon = Icons.Outlined.Timer,
+                                testTag = "bottom_nav_routines"
+                            ),
+                            CarouselNavItem(
+                                route = RoutinaryRoutes.MAINTENANCE,
+                                label = maintenanceLabel,
+                                selectedIcon = Icons.Rounded.EventNote,
+                                unselectedIcon = Icons.Outlined.EventNote,
+                                testTag = "bottom_nav_maintenance"
+                            )
                         )
                     }
+                    BottomCarouselNavBar(
+                        items = navItems,
+                        currentRoute = currentRoute,
+                        onItemSelected = { navigateToPrimaryTab(it) }
+                    )
                 }
             }
         ) { innerPadding ->
@@ -294,21 +285,6 @@ fun RoutinaryApp(
             ) {
                 if (useNavigationRail) {
                     NavigationRail {
-                        NavigationRailItem(
-                            selected = currentRoute == RoutinaryRoutes.MAINTENANCE,
-                            onClick = { navigateToPrimaryTab(RoutinaryRoutes.MAINTENANCE) },
-                            icon = {
-                                Icon(
-                                    imageVector = if (currentRoute == RoutinaryRoutes.MAINTENANCE) {
-                                        Icons.Rounded.EventNote
-                                    } else {
-                                        Icons.Outlined.EventNote
-                                    },
-                                    contentDescription = null
-                                )
-                            },
-                            label = { Text(stringResource(R.string.nav_maintenance)) }
-                        )
                         NavigationRailItem(
                             selected = currentRoute == RoutinaryRoutes.ROUTINES,
                             onClick = { navigateToPrimaryTab(RoutinaryRoutes.ROUTINES) },
@@ -324,12 +300,27 @@ fun RoutinaryApp(
                             },
                             label = { Text(stringResource(R.string.nav_routines)) }
                         )
+                        NavigationRailItem(
+                            selected = currentRoute == RoutinaryRoutes.MAINTENANCE,
+                            onClick = { navigateToPrimaryTab(RoutinaryRoutes.MAINTENANCE) },
+                            icon = {
+                                Icon(
+                                    imageVector = if (currentRoute == RoutinaryRoutes.MAINTENANCE) {
+                                        Icons.Rounded.EventNote
+                                    } else {
+                                        Icons.Outlined.EventNote
+                                    },
+                                    contentDescription = null
+                                )
+                            },
+                            label = { Text(stringResource(R.string.nav_maintenance)) }
+                        )
                     }
                 }
 
                 NavHost(
                     navController = navController,
-                    startDestination = RoutinaryRoutes.MAINTENANCE,
+                    startDestination = RoutinaryRoutes.ROUTINES,
                     modifier = Modifier.weight(1f)
                 ) {
                     composable(RoutinaryRoutes.MAINTENANCE) {
